@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Futuristic System Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 {
+            margin-top: 20px;
+            color: #00ffcc;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            width: 90%;
+            max-width: 1200px;
+            margin: 20px 0;
+        }
+        .card {
+            background: #111;
+            border-radius: 12px;
+            padding: 15px;
+            box-shadow: 0 0 15px rgba(0,255,204,0.2);
+        }
+        .card h3 { margin:0 0 5px; font-size:1rem; color:#00ffcc; text-align:center; }
+        canvas {
+            width: 100% !important;
+            height: 200px !important;
+        }
+    </style>
+</head>
+<body>
+    <h1>System Metrics – Live</h1>
+    <div class="grid">
+        <div class="card"><h3>CPU Usage</h3><canvas id="cpuChart"></canvas></div>
+        <div class="card"><h3>RAM Usage</h3><canvas id="ramChart"></canvas></div>
+        <div class="card"><h3>GPU Usage</h3><canvas id="gpuChart"></canvas></div>
+        <div class="card"><h3>Storage Usage</h3><canvas id="storageChart"></canvas></div>
+        <div class="card"><h3>Network Speed</h3><canvas id="netChart"></canvas></div>
+    </div>
+
+    <script>
+        const maxPoints = 12;
+        const labels = Array.from({length: maxPoints}, (_, i) => `T-${maxPoints-1-i}`);
+
+        function createChart(ctx, label, color) {
+            return new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label,
+                        data: Array(maxPoints).fill(0),
+                        borderColor: color,
+                        backgroundColor: color + '33',
+                        fill: true,
+                        tension: 0.4,
+                        pointRadius: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, max: 100, grid: { color: '#333' } },
+                        x: { grid: { color: '#333' } }
+                    }
+                }
+            });
+        }
+
+        const cpuChart      = createChart(document.getElementById('cpuChart'),      'CPU %',      '#ff4d4d');
+        const ramChart      = createChart(document.getElementById('ramChart'),      'RAM %',      '#4dff4d');
+        const gpuChart      = createChart(document.getElementById('gpuChart'),      'GPU %',      '#4d4dff');
+        const storageChart  = createChart(document.getElementById('storageChart'),  'Storage %',  '#ffdb4d');
+        const netChart      = createChart(document.getElementById('netChart'),      'Net Speed',  '#ff4da6');
+
+        function pushValue(chart, value) {
+            chart.data.datasets[0].data.shift();
+            chart.data.datasets[0].data.push(value);
+        }
+
+        const ws = new WebSocket(`ws://${location.host}`);
+        ws.onmessage = e => {
+            const msg = JSON.parse(e.data);
+            if (msg.type !== 'stats') return;
+            const s = msg.data;
+
+            // CPU – overall load
+            pushValue(cpuChart, s.cpu.load);
+
+            // RAM – used % (used / total * 100)
+            const ramPct = s.memory.total ? (s.memory.used / s.memory.total) * 100 : 0;
+            pushValue(ramChart, ramPct);
+
+            // GPU – average utilization if multiple controllers
+            const gpuUtil = s.gpu.length ? s.gpu.reduce((a, g) => a + (g.utilization || 0), 0) / s.gpu.length : 0;
+            pushValue(gpuChart, gpuUtil);
+
+            // Storage & Network are not supplied by server yet – keep simulated
+            pushValue(storageChart, Math.random() * 100);
+            pushValue(netChart, Math.random() * 100);
+
+            // Update all charts quietly
+            [cpuChart, ramChart, gpuChart, storageChart, netChart].forEach(c => c.update('quiet'));
+        };
+
+        ws.onopen = () => console.log('WebSocket connected');
+        ws.onerror = err => console.error('WebSocket error', err);
+    </script>
+</body>
+</html>
